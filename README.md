@@ -273,4 +273,4 @@ src/
 
 ## 📄 Licença
 
-MIT
+[Mozilla Public License 2.0](LICENSE)
