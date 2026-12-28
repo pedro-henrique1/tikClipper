@@ -4,7 +4,7 @@ import "dotenv/config";
 import { existsSync } from "fs";
 import { mkdir, writeFile } from "fs/promises";
 import path from "path";
-import { OUTPUT_DIR } from "../../config/index.js";
+import { getVideoOutputDir } from "../../config/index.js";
 import { CaptionService } from "../../services/caption.service.js";
 import { DetectionService } from "../../services/detection.service.js";
 import { logger } from "../../services/logger.service.js";
@@ -102,10 +102,7 @@ export function registerAnalyzeCommand(program: Command): void {
             }
             spin3.succeed(chalk.green("✅ Captions generated"));
 
-            const outputDir = path.join(
-                OUTPUT_DIR,
-                path.basename(absolutePath, path.extname(absolutePath)),
-            );
+            const outputDir = getVideoOutputDir(absolutePath);
             await mkdir(outputDir, { recursive: true });
             const clipsJsonPath = path.join(outputDir, "clips.json");
             await writeFile(

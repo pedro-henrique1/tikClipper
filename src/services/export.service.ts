@@ -1,8 +1,10 @@
 import { mkdir, mkdtemp, rm, writeFile } from "fs/promises";
 import { tmpdir } from "os";
 import path from "path";
+import { getSafeVideoName } from "../config/index.js";
 import type {
     Clip,
+    ExportConfig,
     PipelineConfig,
     TranscriptSegment,
 } from "../types/index.js";
@@ -19,18 +21,20 @@ export class ExportService {
         transcript: TranscriptSegment[],
         config: PipelineConfig,
         onProgress?: ClipProgressCallback,
+        signal?: AbortSignal,
     ): Promise<string[]> {
+        signal?.throwIfAborted();
         const { outputDir, exportConfig } = config;
         await mkdir(outputDir, { recursive: true });
 
         const tempDir = await mkdtemp(path.join(tmpdir(), "tikclipper-srt-"));
         const outputPaths: string[] = [];
 
-        const rawBase = path.basename(inputPath, path.extname(inputPath));
-        const baseName = rawBase.length > 40 ? rawBase.slice(0, 40) : rawBase;
+        const baseName = getSafeVideoName(inputPath);
 
         try {
             for (let i = 0; i < clips.length; i++) {
+                signal?.throwIfAborted();
                 const clip = clips[i];
                 const outputPath = path.join(
                     outputDir,
@@ -48,7 +52,10 @@ export class ExportService {
                         (s) => s.words && s.words.length > 0,
                     );
                     if (hasWords) {
-                        const assContent = this.buildAss(clipSegments);
+                        const assContent = this.buildAss(
+                            clipSegments,
+                            exportConfig,
+                        );
                         subtitlePath = path.join(tempDir, `clip_${i + 1}.ass`);
                         await writeFile(subtitlePath, assContent, "utf-8");
                     } else {
@@ -65,6 +72,7 @@ export class ExportService {
                     exportConfig,
                     subtitlePath,
                     (pct) => onProgress?.(i, pct),
+                    signal,
                 );
                 outputPaths.push(outputPath);
             }
@@ -122,15 +130,26 @@ export class ExportService {
             .join("\n");
     }
 
-    private buildAss(segments: TranscriptSegment[]): string {
+    private buildAss(
+        segments: TranscriptSegment[],
+        exportConfig: ExportConfig,
+    ): string {
+        const isPortrait = exportConfig.height > exportConfig.width;
+        const fontSize = isPortrait
+            ? 60
+            : Math.round(exportConfig.height * 0.05);
+        const marginV = isPortrait
+            ? 350
+            : Math.round(exportConfig.height * 0.08);
+
         const header = `[Script Info]
 ScriptType: v4.00+
-PlayResX: 1080
-PlayResY: 1920
+PlayResX: ${exportConfig.width}
+PlayResY: ${exportConfig.height}
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Default,Arial,60,&H00FFFFFF,&H00FFFFFF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,4,2,2,60,60,350,1
+Style: Default,Arial,${fontSize},&H00FFFFFF,&H00FFFFFF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,4,2,2,60,60,${marginV},1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
@@ -152,10 +171,15 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                     return seg.words.map((currentWord, currentIdx) => {
                         const start = this.formatAssTime(currentWord.start);
                         const end = this.formatAssTime(currentWord.end);
+                        const windowStart = Math.floor(currentIdx / 3) * 3;
+                        const visibleWords = seg.words!.slice(
+                            windowStart,
+                            windowStart + 3,
+                        );
 
-                        const text = seg
-                            .words!.map((wordObj, idx) => {
-                                if (idx === currentIdx) {
+                        const text = visibleWords
+                            .map((wordObj, idx) => {
+                                if (windowStart + idx === currentIdx) {
                                     return `{\\c${highlightColor}}${wordObj.word}{\\c&HFFFFFF&}`;
                                 }
                                 return wordObj.word;

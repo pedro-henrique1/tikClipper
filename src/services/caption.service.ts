@@ -10,11 +10,13 @@ export class CaptionService {
     constructor() {
         const openRouterKey = process.env.OPEN_ROUTE;
 
-        this.modelName = process.env.CAPTION_MODEL || "gemini-2.0-flash-lite";
-
-        if (this.modelName.includes("/") || openRouterKey) {
+        if (openRouterKey) {
+            this.modelName =
+                process.env.CAPTION_MODEL ||
+                process.env.OPEN_ROUTE_MODEL ||
+                "google/gemini-2.0-flash-lite-001";
             this.openRouterClient = new OpenAI({
-                apiKey: openRouterKey || "",
+                apiKey: openRouterKey,
                 baseURL: "https://openrouter.ai/api/v1",
                 defaultHeaders: {
                     "HTTP-Referer":
@@ -23,9 +25,14 @@ export class CaptionService {
                 },
             });
         } else if (process.env.GEMINI_API_KEY) {
+            this.modelName =
+                process.env.CAPTION_MODEL || "gemini-2.0-flash-lite";
             this.geminiClient = new GoogleGenerativeAI(
                 process.env.GEMINI_API_KEY,
             );
+        } else {
+            this.modelName =
+                process.env.CAPTION_MODEL || "gemini-2.0-flash-lite";
         }
     }
 
@@ -56,13 +63,11 @@ Retorne APENAS o texto da legenda, sem explicações.
                     });
                 return response.choices[0].message.content?.trim() || "";
             } else if (this.geminiClient) {
-                const response = await (
-                    this.geminiClient as any
-                ).models.generateContent({
+                const model = this.geminiClient.getGenerativeModel({
                     model: this.modelName,
-                    contents: prompt,
                 });
-                return response.text;
+                const result = await model.generateContent(prompt);
+                return result.response.text().trim();
             }
             throw new Error("Nenhum cliente de IA configurado para legendas.");
         } catch (error) {

@@ -1,5 +1,4 @@
 import { spawn } from "child_process";
-import ffmpegStatic from "ffmpeg-static";
 import { existsSync } from "fs";
 import { mkdtemp, rm } from "fs/promises";
 import { cpus, tmpdir } from "os";
@@ -8,7 +7,7 @@ import type { TranscriptSegment } from "../types/index.js";
 import { logger } from "./logger.service.js";
 import { VideoService } from "./video.service.js";
 
-const FFMPEG_BIN = (ffmpegStatic as unknown as string) ?? "ffmpeg";
+const FFMPEG_BIN = process.env.FFMPEG_PATH ?? "ffmpeg";
 
 const WHISPER_CPP_PATH =
     process.env.WHISPER_CPP_PATH ??
@@ -38,22 +37,30 @@ export class TranscriptionService {
         inputPath: string,
         wordTimestamps = false,
         onProgress?: (currentSeconds: number) => void,
+        signal?: AbortSignal,
     ): Promise<TranscriptSegment[]> {
+        signal?.throwIfAborted();
         const tempDir = await mkdtemp(path.join(tmpdir(), "tikclipper-"));
 
         try {
             const { duration } = await this.videoService.getMetadata(inputPath);
+            signal?.throwIfAborted();
 
             const useSingleChunk = duration <= 120 || PARALLEL_CHUNKS <= 1;
 
             if (useSingleChunk) {
                 const audioPath = path.join(tempDir, "audio.wav");
-                await this.videoService.extractAudioToWav(inputPath, audioPath);
+                await this.videoService.extractAudioToWav(
+                    inputPath,
+                    audioPath,
+                    signal,
+                );
                 return await this.runWhisper(
                     audioPath,
                     wordTimestamps,
                     0,
                     onProgress,
+                    signal,
                 );
             }
 
@@ -84,9 +91,12 @@ export class TranscriptionService {
                         chunkPath,
                         start,
                         end - start,
+                        signal,
                     );
                 }),
             );
+
+            signal?.throwIfAborted();
 
             logger.debug(
                 `[Transcription] ${PARALLEL_CHUNKS} chunks extraídos — iniciando whisper em paralelo...`,
@@ -107,6 +117,7 @@ export class TranscriptionService {
 
                             onProgress(Math.min(...chunkProgress));
                         },
+                        signal,
                     ),
                 ),
             );
@@ -150,8 +161,13 @@ export class TranscriptionService {
         outputPath: string,
         startSec: number,
         durationSec: number,
+        signal?: AbortSignal,
     ): Promise<void> {
         return new Promise((resolve, reject) => {
+            if (signal?.aborted) {
+                return reject(signal.reason ?? new Error("Aborted"));
+            }
+
             const args = [
                 "-y",
                 "-ss",
@@ -174,6 +190,7 @@ export class TranscriptionService {
 
             const proc = spawn(FFMPEG_BIN, args, {
                 stdio: ["ignore", "ignore", "pipe"],
+                signal,
             });
             let stderr = "";
             proc.stderr?.on("data", (d) => (stderr += d.toString()));
@@ -190,25 +207,25 @@ export class TranscriptionService {
         wordTimestamps = false,
         timeOffset = 0,
         onProgress?: (currentSeconds: number) => void,
+        signal?: AbortSignal,
     ): Promise<TranscriptSegment[]> {
+        signal?.throwIfAborted();
         const modelPath = path.isAbsolute(WHISPER_MODEL)
             ? WHISPER_MODEL
             : path.join(WHISPER_CPP_PATH, WHISPER_MODEL);
 
         if (!existsSync(WHISPER_BINARY)) {
-            logger.debug(
-                `[Transcription] whisper.cpp binary not found at ${WHISPER_BINARY}. ` +
+            throw new Error(
+                `Binário do whisper.cpp não encontrado em: ${WHISPER_BINARY}. ` +
                     "Defina WHISPER_CPP_PATH ou WHISPER_BINARY apontando para o executável (ex.: build/bin/whisper-cli).",
             );
-            return [];
         }
 
         if (!existsSync(modelPath)) {
-            logger.debug(
-                `[Transcription] Model not found at ${modelPath}. ` +
-                    "Baixe com ./models/download-ggml-model.sh base",
+            throw new Error(
+                `Modelo Whisper não encontrado em: ${modelPath}. ` +
+                    "Baixe com ./models/download-ggml-model.sh base ou defina WHISPER_MODEL.",
             );
-            return [];
         }
 
         const threadsPerChunk = Math.max(
@@ -236,8 +253,13 @@ export class TranscriptionService {
 
         const segments = await new Promise<TranscriptSegment[]>(
             (resolve, reject) => {
+                if (signal?.aborted) {
+                    return reject(signal.reason ?? new Error("Aborted"));
+                }
+
                 const proc = spawn(WHISPER_BINARY, args, {
                     cwd: WHISPER_CPP_PATH,
+                    signal,
                 });
 
                 let stdout = "";

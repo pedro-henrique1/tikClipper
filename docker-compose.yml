@@ -1,7 +1,7 @@
 services:
   worker:
     build: .
-    command: npm run worker
+    command: node dist/worker.js
     depends_on:
       rabbitmq:
         condition: service_healthy

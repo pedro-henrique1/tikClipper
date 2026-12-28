@@ -4,7 +4,7 @@
 
 **Cortes automáticos de vídeos longos para TikTok, Shorts e Reels.**
 
-Transcreve com Whisper, detecta os melhores momentos com IA e exporta clips verticais 9:16 com legendas automáticas.
+Transcreve com Whisper, detecta os melhores momentos com IA e exporta clips horizontais 16:9 com legendas automáticas.
 
 </div>
 
@@ -52,6 +52,7 @@ npm install
 | Comando           | O que faz                                                   |
 | ----------------- | ----------------------------------------------------------- |
 | `cut <video>`     | **Pipeline completo** — transcreve → detecta → exporta      |
+| `upload <path>`   | Envia clips `.mp4` já existentes para o TikTok              |
 | `analyze <video>` | Transcreve + scoring IA → salva `clips.json` (sem exportar) |
 | `render <video>`  | Exporta clips de um `clips.json` já existente (pula IA)     |
 | `stats <video>`   | Exibe estatísticas de um `clips.json` existente             |
@@ -60,7 +61,7 @@ npm install
 
 | Flag               | Descrição                                              |
 | ------------------ | ------------------------------------------------------ |
-| `--karaoke`        | Timestamps por palavra (karaoke word-by-word)          |
+| `--no-karaoke`     | Desabilita timestamps por palavra (karaoke word-by-word) |
 | `--debug`          | Exibe logs internos detalhados (paths, timings…)       |
 | `--quiet`          | Suprime todo output; exibe apenas o resultado final    |
 | `--upload`         | Faz upload automático para o TikTok após exportar      |
@@ -73,8 +74,8 @@ npm install
 # Pipeline completo
 npm run cli -- cut ./meu-podcast.mp4
 
-# Com legendas karaoke (destaque palavra por palavra)
-npm run cli -- cut ./meu-podcast.mp4 --karaoke
+# Desabilitar legendas karaoke (ativas por padrão)
+npm run cli -- cut ./meu-podcast.mp4 --no-karaoke
 
 # Logs internos detalhados (paths, tempos, whisper output)
 npm run cli -- cut ./meu-podcast.mp4 --debug
@@ -96,6 +97,12 @@ npm run cli -- cut ./meu-podcast.mp4 --upload --cookies ./cookies.json
 
 # Upload com legenda customizada
 npm run cli -- cut ./meu-podcast.mp4 --upload --cookies ./cookies.json --caption "🔥 Esse momento foi surreal"
+
+# Upload de clips já exportados (sem refazer o processamento)
+npm run cli -- upload ./output/meu-podcast --cookies ./cookies.json
+
+# Upload de um único clip
+npm run cli -- upload ./output/meu-podcast/clip-001.mp4 --cookies ./cookies.json
 
 # Ajuda
 npm run cli -- --help

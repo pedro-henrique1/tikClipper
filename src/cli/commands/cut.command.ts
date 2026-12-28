@@ -9,7 +9,7 @@ import path from "path";
 import {
     DEFAULT_CLIP_CONFIG,
     DEFAULT_EXPORT_CONFIG,
-    OUTPUT_DIR,
+    getVideoOutputDir,
 } from "../../config/index.js";
 import { CaptionService } from "../../services/caption.service.js";
 import { DetectionService } from "../../services/detection.service.js";
@@ -237,15 +237,7 @@ export function registerCutCommand(program: Command): void {
             }
             spin3?.succeed(chalk.green("  Captions ready"));
 
-            const rawVideoName = path.basename(
-                inputPath,
-                path.extname(inputPath),
-            );
-            const safeVideoName =
-                rawVideoName.length > 40
-                    ? rawVideoName.slice(0, 40)
-                    : rawVideoName;
-            const outputDir = path.resolve(OUTPUT_DIR, safeVideoName);
+            const outputDir = getVideoOutputDir(inputPath);
             await mkdir(outputDir, { recursive: true });
             const clipsJsonPath = path.join(outputDir, "clips.json");
             await writeFile(

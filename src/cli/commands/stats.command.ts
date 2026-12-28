@@ -3,7 +3,7 @@ import "dotenv/config";
 import { existsSync } from "fs";
 import { readFile } from "fs/promises";
 import path from "path";
-import { OUTPUT_DIR } from "../../config/index.js";
+import { getVideoOutputDir } from "../../config/index.js";
 import { logger } from "../../services/logger.service.js";
 import { VideoService } from "../../services/video.service.js";
 import type { Clip } from "../../types/index.js";
@@ -22,15 +22,7 @@ export function registerStatsCommand(program: Command): void {
                 process.exit(1);
             }
 
-            const rawVideoName = path.basename(
-                absolutePath,
-                path.extname(absolutePath),
-            );
-            const safeVideoName =
-                rawVideoName.length > 40
-                    ? rawVideoName.slice(0, 40)
-                    : rawVideoName;
-            const outputDir = path.resolve(OUTPUT_DIR, safeVideoName);
+            const outputDir = getVideoOutputDir(absolutePath);
             const clipsJsonPath = path.join(outputDir, "clips.json");
 
             if (!existsSync(clipsJsonPath)) {

@@ -1,12 +1,10 @@
-import ffmpegStatic from "ffmpeg-static";
-import ffprobeStatic from "ffprobe-static";
 import ffmpeg from "fluent-ffmpeg";
 import { mkdir } from "fs/promises";
 import path from "path";
 import type { Clip, ExportConfig } from "../types/index.js";
 import { logger } from "./logger.service.js";
-ffmpeg.setFfmpegPath((ffmpegStatic as unknown as string) ?? "");
-ffmpeg.setFfprobePath(ffprobeStatic.path);
+ffmpeg.setFfmpegPath(process.env.FFMPEG_PATH ?? "ffmpeg");
+ffmpeg.setFfprobePath(process.env.FFPROBE_PATH ?? "ffprobe");
 export class VideoService {
     async extractClip(
         inputPath: string,
@@ -15,43 +13,29 @@ export class VideoService {
         config: ExportConfig,
         subtitlesPath?: string,
         onProgress?: (percent: number) => void,
+        signal?: AbortSignal,
     ): Promise<string> {
+        signal?.throwIfAborted();
         await mkdir(path.dirname(outputPath), { recursive: true });
 
         return new Promise((resolve, reject) => {
+            if (signal?.aborted) {
+                return reject(signal.reason ?? new Error("Aborted"));
+            }
+
             const duration = clip.endTime - clip.startTime;
 
             const filters: ffmpeg.FilterSpecification[] = [
                 {
                     filter: "scale",
-                    options: "1080:1920:force_original_aspect_ratio=increase",
+                    options: `${config.width}:${config.height}:force_original_aspect_ratio=decrease`,
                     inputs: "0:v",
-                    outputs: "scaled_bg",
+                    outputs: "scaled",
                 },
                 {
-                    filter: "crop",
-                    options: "1080:1920",
-                    inputs: "scaled_bg",
-                    outputs: "cropped_bg",
-                },
-                {
-                    filter: "boxblur",
-                    options: "20:10",
-                    inputs: "cropped_bg",
-                    outputs: "bg",
-                },
-
-                {
-                    filter: "scale",
-                    options: "1080:trunc(ow/a/2)*2",
-                    inputs: "0:v",
-                    outputs: "fg",
-                },
-
-                {
-                    filter: "overlay",
-                    options: "(W-w)/2:(H-h)/2",
-                    inputs: ["bg", "fg"],
+                    filter: "pad",
+                    options: `${config.width}:${config.height}:(ow-iw)/2:(oh-ih)/2:color=black`,
+                    inputs: "scaled",
                     outputs: subtitlesPath ? "overlaid" : "out",
                 },
             ];
@@ -71,7 +55,12 @@ export class VideoService {
                 });
             }
 
-            ffmpeg()
+            let settled = false;
+            const cleanup = () => {
+                signal?.removeEventListener("abort", onAbort);
+            };
+
+            const command = ffmpeg()
                 .input(inputPath)
                 .setStartTime(clip.startTime)
                 .setDuration(duration)
@@ -98,26 +87,57 @@ export class VideoService {
                         );
                     }
                 })
-                .on("end", () => resolve(outputPath))
-                .on("error", (err, stdout, stderr) => {
-                    logger.error(
-                        { err: err.message, stderr: stderr?.slice(-500) },
-                        "[Video] Erro ffmpeg",
-                    );
-                    reject(err);
+                .on("end", () => {
+                    if (settled) return;
+                    settled = true;
+                    cleanup();
+                    resolve(outputPath);
                 })
-                .run();
+                .on("error", (err, stdout, stderr) => {
+                    if (settled) return;
+                    settled = true;
+                    cleanup();
+                    if (!signal?.aborted) {
+                        logger.error(
+                            { err: err.message, stderr: stderr?.slice(-500) },
+                            "[Video] Erro ffmpeg",
+                        );
+                    }
+                    reject(err);
+                });
+
+            const onAbort = () => {
+                if (settled) return;
+                settled = true;
+                cleanup();
+                command.kill("SIGKILL");
+                reject(signal?.reason ?? new Error("Aborted"));
+            };
+
+            signal?.addEventListener("abort", onAbort, { once: true });
+            command.run();
         });
     }
 
     async extractAudioToWav(
         inputPath: string,
         outputPath: string,
+        signal?: AbortSignal,
     ): Promise<string> {
+        signal?.throwIfAborted();
         await mkdir(path.dirname(outputPath), { recursive: true });
 
         return new Promise((resolve, reject) => {
-            ffmpeg(inputPath)
+            if (signal?.aborted) {
+                return reject(signal.reason ?? new Error("Aborted"));
+            }
+
+            let settled = false;
+            const cleanup = () => {
+                signal?.removeEventListener("abort", onAbort);
+            };
+
+            const command = ffmpeg(inputPath)
                 .noVideo()
                 .audioCodec("pcm_s16le")
                 .audioFrequency(16000)
@@ -125,9 +145,29 @@ export class VideoService {
                 .addOption("-threads 0")
                 .addOption("-map 0:a:0")
                 .output(outputPath)
-                .on("end", () => resolve(outputPath))
-                .on("error", reject)
-                .run();
+                .on("end", () => {
+                    if (settled) return;
+                    settled = true;
+                    cleanup();
+                    resolve(outputPath);
+                })
+                .on("error", (err) => {
+                    if (settled) return;
+                    settled = true;
+                    cleanup();
+                    reject(err);
+                });
+
+            const onAbort = () => {
+                if (settled) return;
+                settled = true;
+                cleanup();
+                command.kill("SIGKILL");
+                reject(signal?.reason ?? new Error("Aborted"));
+            };
+
+            signal?.addEventListener("abort", onAbort, { once: true });
+            command.run();
         });
     }
 

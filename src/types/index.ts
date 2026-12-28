@@ -34,7 +34,7 @@ export interface ExportConfig {
     height: number;
     fps?: number;
     format: "mp4";
-    aspectRatio: "9:16";
+    aspectRatio: "16:9";
 }
 
 export interface PipelineConfig {
@@ -67,8 +67,17 @@ export interface ProcessingJob {
     completedAt?: Date;
 }
 
+export interface ScoringOptions {
+    minDuration?: number;
+    maxDuration?: number;
+    targetClips?: number;
+}
+
 export interface ScoringStrategy {
-    scoreSegments(transcript: TranscriptSegment[]): Promise<ScoredSegment[]>;
+    scoreSegments(
+        transcript: TranscriptSegment[],
+        options?: ScoringOptions,
+    ): Promise<ScoredSegment[]>;
 }
 
 export interface DetectionMeta {
