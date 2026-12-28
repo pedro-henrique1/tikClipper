@@ -57,7 +57,7 @@ npm install
 | `render <video>`  | Exporta clips de um `clips.json` já existente (pula IA)     |
 | `stats <video>`   | Exibe estatísticas de um `clips.json` existente             |
 | `enqueue <type> <inputPath>` | Envia uma tarefa para processamento em background |
-| `job-status <jobId>` | Consulta o status de uma tarefa |
+| `job-status <jobId>` | Acompanha o status e o progresso de uma tarefa em tempo real |
 | `cancel-job <jobId>` | Cancela uma tarefa pendente ou em execução |
 | `queue-status` | Monitora as filas do RabbitMQ e os jobs no Redis |
 
@@ -101,8 +101,10 @@ npm run cli -- enqueue download "https://exemplo.com/video"
 npm run cli -- enqueue cut ./inputs/meu-podcast.mp4
 npm run cli -- enqueue render ./inputs/meu-podcast.mp4
 
-# Consultar ou cancelar uma tarefa pelo Job ID informado ao enfileirar
+# Acompanhar o progresso (atualiza a cada segundo; encerra ao concluir ou com Ctrl+C)
 npm run cli -- job-status <jobId>
+
+# Cancelar uma tarefa pelo Job ID informado ao enfileirar
 npm run cli -- cancel-job <jobId>
 
 # Monitorar filas e tarefas

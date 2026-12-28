@@ -1,65 +1,106 @@
 import chalk from "chalk";
 import type { Command } from "commander";
 import "dotenv/config";
+import logUpdate from "log-update";
 import { RedisService } from "../../services/redis.service.js";
+
+interface JobStatus {
+    status: "PENDING" | "PROCESSING" | "COMPLETED" | "FAILED";
+    type?: string;
+    transcribeProgress?: number;
+    detectProgress?: number;
+    renderProgress?: number;
+    updatedAt?: number;
+    inputPath?: string;
+    error?: string;
+}
+
+function formatJobStatus(jobId: string, status: JobStatus): string {
+    let statusColor = chalk.white;
+    switch (status.status) {
+        case "PENDING": statusColor = chalk.yellow; break;
+        case "PROCESSING": statusColor = chalk.blue; break;
+        case "COMPLETED": statusColor = chalk.green; break;
+        case "FAILED": statusColor = chalk.red; break;
+    }
+
+    const lines = [
+        chalk.cyan(`📊 Status do Job: ${chalk.bold(jobId)}`),
+        `   Status: ${statusColor(chalk.bold(status.status))}`,
+    ];
+
+    if (
+        status.type === "cut" ||
+        status.transcribeProgress !== undefined ||
+        status.detectProgress !== undefined ||
+        status.renderProgress !== undefined
+    ) {
+        const completed = status.status === "COMPLETED";
+        lines.push(
+            "",
+            `   🎧 Transcribing... ${chalk.bold((status.transcribeProgress ?? (completed ? 100 : 0)) + "%")}`,
+            `   🧠 Detecting clips... ${chalk.bold((status.detectProgress ?? (completed ? 100 : 0)) + "%")}`,
+            `   🎬 Rendering... ${chalk.bold((status.renderProgress ?? (completed ? 100 : 0)) + "%")}`,
+        );
+    }
+
+    lines.push(
+        "",
+        `   Atualizado em: ${chalk.gray(new Date(status.updatedAt ?? Date.now()).toLocaleString())}`,
+    );
+    if (status.type) lines.push(`   Tipo: ${chalk.gray(status.type)}`);
+    if (status.inputPath) lines.push(`   Input: ${chalk.gray(status.inputPath)}`);
+    if (status.error) lines.push(`   Erro: ${chalk.red(status.error)}`);
+
+    return lines.join("\n");
+}
 
 export function registerJobStatusCommand(program: Command): void {
     program
         .command("job-status <jobId>")
         .description(
-            "Consulta o status de uma tarefa específica no Redis usando o Job ID.",
+            "Acompanha em tempo real o status e o progresso de uma tarefa.",
         )
         .action(async (jobId: string) => {
             const redis = new RedisService();
+            let interrupted = false;
+            const handleInterrupt = () => {
+                interrupted = true;
+            };
+            process.once("SIGINT", handleInterrupt);
 
             try {
-                const status = await redis.getJobStatus(jobId);
+                while (!interrupted) {
+                    const status: JobStatus | null = await redis.getJobStatus(jobId);
 
-                if (!status) {
-                    console.log(chalk.yellow(`⚠️ Nenhuma tarefa encontrada com o Job ID: ${jobId}`));
-                    return;
+                    if (!status) {
+                        logUpdate.clear();
+                        console.log(chalk.yellow(`⚠️ Nenhuma tarefa encontrada com o Job ID: ${jobId}`));
+                        break;
+                    }
+
+                    const output = formatJobStatus(jobId, status);
+                    if (status.status === "COMPLETED" || status.status === "FAILED") {
+                        logUpdate.clear();
+                        console.log(output);
+                        break;
+                    }
+
+                    logUpdate(output);
+                    await new Promise((resolve) => setTimeout(resolve, 1000));
                 }
-
-                console.log(chalk.cyan(`\n📊 Status do Job: ${chalk.bold(jobId)}`));
-                
-                let statusColor = chalk.white;
-                switch (status.status) {
-                    case 'PENDING': statusColor = chalk.yellow; break;
-                    case 'PROCESSING': statusColor = chalk.blue; break;
-                    case 'COMPLETED': statusColor = chalk.green; break;
-                    case 'FAILED': statusColor = chalk.red; break;
-                }
-
-                console.log(`   Status: ${statusColor(chalk.bold(status.status))}`);
-
-                if (status.type === "cut" || status.transcribeProgress !== undefined || status.detectProgress !== undefined || status.renderProgress !== undefined) {
-                    const transcribeProgress = status.transcribeProgress ?? (status.status === "COMPLETED" ? 100 : 0);
-                    const detectProgress = status.detectProgress ?? (status.status === "COMPLETED" ? 100 : 0);
-                    const renderProgress = status.renderProgress ?? (status.status === "COMPLETED" ? 100 : 0);
-
-                    console.log("");
-                    console.log(`   🎧 Transcribing... ${chalk.bold(transcribeProgress + "%")}`);
-                    console.log(`   🧠 Detecting clips... ${chalk.bold(detectProgress + "%")}`);
-                    console.log(`   🎬 Rendering... ${chalk.bold(renderProgress + "%")}`);
-                }
-
-                console.log("");
-                console.log(`   Atualizado em: ${chalk.gray(new Date(status.updatedAt).toLocaleString())}`);
-                
-                if (status.type) console.log(`   Tipo: ${chalk.gray(status.type)}`);
-                if (status.inputPath) console.log(`   Input: ${chalk.gray(status.inputPath)}`);
-                
-                if (status.error) {
-                    console.log(`   Erro: ${chalk.red(status.error)}`);
-                }
-                
-                console.log('');
 
             } catch (error) {
+                logUpdate.clear();
                 console.error(chalk.red(`❌ Erro ao consultar o status:`), error);
+                process.exitCode = 1;
             } finally {
+                process.removeListener("SIGINT", handleInterrupt);
+                if (interrupted) {
+                    logUpdate.clear();
+                    console.log(chalk.gray("\nMonitoramento encerrado."));
+                }
                 await redis.close();
-                process.exit(0);
             }
         });
 }
