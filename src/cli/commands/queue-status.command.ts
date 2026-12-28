@@ -3,6 +3,7 @@ import type { Command } from "commander";
 import "dotenv/config";
 import boxen from "boxen";
 import logUpdate from "log-update";
+import { QUEUE_NAMES } from "../../config/index.js";
 import { RabbitMQService } from "../../services/rabbitmq.service.js";
 import { RedisService } from "../../services/redis.service.js";
 
@@ -32,7 +33,7 @@ export function registerQueueStatusCommand(program: Command): void {
         )
         .action(async () => {
             const rabbitUrl = process.env.RABBITMQ_URL || "amqp://localhost:5672";
-            const queueName = process.env.QUEUE_NAME || "tikclipper_tasks";
+            const queueNames = Array.from(new Set(Object.values(QUEUE_NAMES)));
 
             console.log(chalk.cyan(`Conectando...`));
             const rabbitmq = new RabbitMQService(rabbitUrl);
@@ -43,7 +44,21 @@ export function registerQueueStatusCommand(program: Command): void {
 
                 const checkStatus = async () => {
                     try {
-                        const status = await rabbitmq.getQueueStatus(queueName);
+                        const statuses = await Promise.all(
+                            queueNames.map((q) =>
+                                rabbitmq.getQueueStatus(q).catch(() => ({
+                                    messageCount: 0,
+                                    consumerCount: 0,
+                                })),
+                            ),
+                        );
+                        const status = statuses.reduce(
+                            (acc, s) => ({
+                                messageCount: acc.messageCount + s.messageCount,
+                                consumerCount: Math.max(acc.consumerCount, s.consumerCount),
+                            }),
+                            { messageCount: 0, consumerCount: 0 },
+                        );
                         const jobs = await redis.getAllJobs();
 
                         // 1. Auto-cleanup para tarefas travadas/antigas
@@ -132,7 +147,7 @@ export function registerQueueStatusCommand(program: Command): void {
                         ].join('\n');
 
                         const filaSection = [
-                            chalk.bold.magenta(`🔄 Fila (${queueName})`),
+                            chalk.bold.magenta(`🔄 Filas (${queueNames.length})`),
                             renderProgressBar(totalFinished, totalJobs),
                             `Aguardando (RabbitMQ): ${msgColor(status.messageCount)}`,
                             `Workers ativos:        ${workerColor(status.consumerCount)}`

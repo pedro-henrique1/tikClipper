@@ -1,4 +1,5 @@
 import path from "path";
+import type { QueueTaskType } from "../types/index.js";
 
 export const DEFAULT_EXPORT_CONFIG = {
     width: 1920,
@@ -23,4 +24,15 @@ export function getSafeVideoName(inputPath: string): string {
 
 export function getVideoOutputDir(inputPath: string): string {
     return path.resolve(OUTPUT_DIR, getSafeVideoName(inputPath));
+}
+
+export const QUEUE_NAMES = {
+    default: process.env.QUEUE_NAME || "tikclipper_tasks",
+    download: process.env.QUEUE_DOWNLOAD || "tikclipper_tasks.download",
+    cut: process.env.QUEUE_CUT || "tikclipper_tasks.cut",
+    render: process.env.QUEUE_RENDER || "tikclipper_tasks.render",
+} as const;
+
+export function getQueueForTask(type: QueueTaskType): string {
+    return QUEUE_NAMES[type] ?? QUEUE_NAMES.default;
 }

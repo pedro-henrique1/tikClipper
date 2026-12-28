@@ -1,5 +1,5 @@
 import ffmpeg from "fluent-ffmpeg";
-import { mkdir } from "fs/promises";
+import { mkdir, unlink } from "fs/promises";
 import path from "path";
 import type { Clip, ExportConfig } from "../types/index.js";
 import { logger } from "./logger.service.js";
@@ -111,6 +111,7 @@ export class VideoService {
                 settled = true;
                 cleanup();
                 command.kill("SIGKILL");
+                void unlink(outputPath).catch(() => {});
                 reject(signal?.reason ?? new Error("Aborted"));
             };
 
@@ -163,6 +164,7 @@ export class VideoService {
                 settled = true;
                 cleanup();
                 command.kill("SIGKILL");
+                void unlink(outputPath).catch(() => {});
                 reject(signal?.reason ?? new Error("Aborted"));
             };
 

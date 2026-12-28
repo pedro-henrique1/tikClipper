@@ -56,6 +56,10 @@ npm install
 | `analyze <video>` | Transcreve + scoring IA → salva `clips.json` (sem exportar) |
 | `render <video>`  | Exporta clips de um `clips.json` já existente (pula IA)     |
 | `stats <video>`   | Exibe estatísticas de um `clips.json` existente             |
+| `enqueue <type> <inputPath>` | Envia uma tarefa para processamento em background |
+| `job-status <jobId>` | Consulta o status de uma tarefa |
+| `cancel-job <jobId>` | Cancela uma tarefa pendente ou em execução |
+| `queue-status` | Monitora as filas do RabbitMQ e os jobs no Redis |
 
 ### Flags
 
@@ -91,6 +95,18 @@ npm run cli -- render ./meu-podcast.mp4
 
 # Ver estatísticas dos clips detectados
 npm run cli -- stats ./meu-podcast.mp4
+
+# Enfileirar tarefas para processamento em background
+npm run cli -- enqueue download "https://exemplo.com/video"
+npm run cli -- enqueue cut ./inputs/meu-podcast.mp4
+npm run cli -- enqueue render ./inputs/meu-podcast.mp4
+
+# Consultar ou cancelar uma tarefa pelo Job ID informado ao enfileirar
+npm run cli -- job-status <jobId>
+npm run cli -- cancel-job <jobId>
+
+# Monitorar filas e tarefas
+npm run cli -- queue-status
 
 # Upload automático para o TikTok após exportar
 npm run cli -- cut ./meu-podcast.mp4 --upload --cookies ./cookies.json
@@ -161,8 +177,41 @@ wget https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin -P 
 docker-compose up -d --build
 
 # 4. Execute
-docker-compose run --rm tikclipper npm run cli -- cut ./inputs/seu-video.mp4 --karaoke
+docker-compose run --rm worker npm run cli -- cut ./inputs/seu-video.mp4 --karaoke
 ```
+
+### Filas e workers dedicados
+
+O RabbitMQ separa as tarefas por tipo:
+
+| Tipo | Fila padrão |
+| --- | --- |
+| Download | `tikclipper_tasks.download` |
+| Corte | `tikclipper_tasks.cut` |
+| Renderização | `tikclipper_tasks.render` |
+
+Cada fila principal também tem uma fila de mensagens não processadas (DLQ), com o sufixo `.dlq`. A fila geral `tikclipper_tasks` também é criada e escutada pelo worker padrão, mas os tipos suportados são enviados para as filas específicas acima. Para isolar os tipos de tarefa, inicie workers dedicados com `WORKER_QUEUES`.
+
+Por exemplo, para subir um worker por tipo usando Docker Compose:
+
+```bash
+# Suba somente os serviços de infraestrutura, sem o worker padrão
+docker-compose up -d rabbitmq redis
+docker-compose build worker
+
+# Inicie um worker dedicado para cada fila
+docker-compose run --rm -d -e WORKER_QUEUES=tikclipper_tasks.download worker
+docker-compose run --rm -d -e WORKER_QUEUES=tikclipper_tasks.cut worker
+docker-compose run --rm -d -e WORKER_QUEUES=tikclipper_tasks.render worker
+```
+
+Se o worker padrão já estiver rodando, pare-o antes para que ele não continue consumindo todas as filas:
+
+```bash
+docker-compose stop worker
+```
+
+É possível iniciar mais de um worker para a mesma fila para aumentar a capacidade daquele tipo de tarefa. `WORKER_QUEUES` aceita vários nomes separados por vírgula. Sem essa variável, o worker escuta todas as filas configuradas.
 
 ---
 
@@ -175,6 +224,13 @@ OPEN_ROUTE=sua_chave_openrouter      # IA para scoring dos melhores momentos
 WHISPER_CPP_PATH=../whisper.cpp      # Caminho para o whisper.cpp
 WHISPER_MODEL=models/ggml-base.bin  # Modelo GGML a usar
 OUTPUT_DIR=./output                  # Diretório de saída dos clips
+RABBITMQ_URL=amqp://localhost:5672   # Conexão com o RabbitMQ
+QUEUE_NAME=tikclipper_tasks          # Fila padrão
+QUEUE_DOWNLOAD=tikclipper_tasks.download
+QUEUE_CUT=tikclipper_tasks.cut
+QUEUE_RENDER=tikclipper_tasks.render
+# Opcional: limita o worker às filas listadas (separadas por vírgula)
+# WORKER_QUEUES=tikclipper_tasks.cut
 ```
 
 ---

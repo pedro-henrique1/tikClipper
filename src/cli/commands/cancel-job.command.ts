@@ -25,15 +25,16 @@ export function registerCancelJobCommand(program: Command): void {
                     return;
                 }
 
-                // Salva o status de FAILED com erro de cancelamento no Redis
+                // Salva o status de FAILED com erro de cancelamento no Redis e notifica workers via Pub/Sub
                 await redis.setJobStatus(job.id, 'FAILED', {
                     error: 'Cancelado pelo usuário',
                     completedAt: Date.now()
                 });
+                await redis.publishCancellation(job.id);
 
                 console.log(chalk.green(`✅ Solicitado cancelamento da tarefa ${chalk.bold(job.id)}.`));
                 console.log(chalk.gray(`   Status atualizado para FAILED (Cancelado pelo usuário).`));
-                console.log(chalk.gray(`   O worker ativo será interrompido na próxima atualização de progresso.`));
+                console.log(chalk.gray(`   Sinal instantâneo enviado via Redis Pub/Sub para interromper o worker ativo.`));
 
             } catch (error) {
                 console.error(chalk.red(`❌ Erro ao cancelar a tarefa:`), error);

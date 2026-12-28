@@ -56,7 +56,17 @@ export class DownloadService {
                 { maxBuffer: 10 * 1024 * 1024, signal },
             ));
         } catch (err: any) {
-            if (signal?.aborted || err?.name === "AbortError") throw err;
+            if (signal?.aborted || err?.name === "AbortError") {
+                try {
+                    const files = fs.readdirSync(outputDir);
+                    for (const file of files) {
+                        if (file.startsWith(stamp)) {
+                            fs.rmSync(path.join(outputDir, file), { force: true });
+                        }
+                    }
+                } catch {}
+                throw err;
+            }
             throw new Error(`yt-dlp falhou:\n${err.stderr || err.message}`);
         }
 

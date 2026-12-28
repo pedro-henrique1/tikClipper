@@ -7,8 +7,8 @@ import { RedisService } from './services/redis.service.js';
 import { logger } from './services/logger.service.js';
 import { DownloadService } from './services/download.service.js';
 import { Pipeline } from './pipeline/index.js';
-import { getVideoOutputDir } from './config/index.js';
-import type { Clip } from './types/index.js';
+import { getVideoOutputDir, QUEUE_NAMES } from './config/index.js';
+import type { Clip, QueueTaskMessage } from './types/index.js';
 
 class JobCancelledError extends Error {
     constructor(jobId: string) {
@@ -18,7 +18,15 @@ class JobCancelledError extends Error {
 }
 
 const RABBITMQ_URL = process.env.RABBITMQ_URL || 'amqp://localhost:5672';
-const QUEUE_NAME = process.env.QUEUE_NAME || 'tikclipper_tasks';
+
+function getWorkerQueues(): string[] {
+    if (process.env.WORKER_QUEUES) {
+        return process.env.WORKER_QUEUES.split(',')
+            .map((q) => q.trim())
+            .filter(Boolean);
+    }
+    return Array.from(new Set(Object.values(QUEUE_NAMES)));
+}
 
 async function bootstrap() {
     logger.info('Starting Worker...');
@@ -28,12 +36,24 @@ async function bootstrap() {
     const downloadService = new DownloadService();
     const pipeline = new Pipeline();
 
+    let activeJobId: string | null = null;
+    let activeAbortController: AbortController | null = null;
+    let unsubscribeCancel: (() => Promise<void>) | null = null;
+
     try {
         await rabbitmq.connect();
 
-        logger.info(`Worker connected to RabbitMQ. Listening on queue: ${QUEUE_NAME}`);
+        unsubscribeCancel = await redis.subscribeCancellation((cancelledJobId) => {
+            if (activeJobId && activeJobId === cancelledJobId && activeAbortController) {
+                logger.warn(`Cancelamento instantâneo recebido via Pub/Sub para o job ${cancelledJobId}. Abortando processos...`);
+                activeAbortController.abort(new JobCancelledError(cancelledJobId));
+            }
+        });
 
-        await rabbitmq.consume(QUEUE_NAME, async (msg) => {
+        const queues = getWorkerQueues();
+        logger.info({ queues }, 'Worker connected to RabbitMQ. Listening on queues.');
+
+        const handleMessage = async (msg: QueueTaskMessage) => {
             logger.info({ msg }, 'Received message from queue');
 
             if (msg.id) {
@@ -45,6 +65,8 @@ async function bootstrap() {
             }
 
             const abortController = new AbortController();
+            activeJobId = msg.id ?? null;
+            activeAbortController = abortController;
 
             const ensureNotCancelled = async () => {
                 if (abortController.signal.aborted) {
@@ -95,20 +117,35 @@ async function bootstrap() {
 
             try {
                 switch (msg.type) {
-                    case 'download':
-                        logger.info(`Iniciando download da URL: ${msg.url}`);
+                    case 'download': {
+                        const downloadUrl = msg.url || msg.inputPath;
+                        logger.info(`Iniciando download da URL: ${downloadUrl}`);
                         await downloadService.downloadVideo(
-                            msg.url,
+                            downloadUrl,
                             process.env.VIDEOS_DIR || './videos',
                             abortController.signal,
                         );
                         logger.info('Download finalizado com sucesso!');
                         break;
+                    }
                     case 'cut': {
-                        const inputPath = msg.inputPath || msg.url;
+                        const inputPath = msg.inputPath || msg.url || '';
                         logger.info(`Iniciando corte do video: ${inputPath}`);
                         await pipeline.run(inputPath, {
                             karaoke: msg.karaoke ?? true,
+                            ...(msg.targetClips ? { targetClips: msg.targetClips } : {}),
+                            ...(msg.minDuration ? { minClipDuration: msg.minDuration } : {}),
+                            ...(msg.maxDuration ? { maxClipDuration: msg.maxDuration } : {}),
+                            ...(msg.upload && msg.cookiesPath
+                                ? {
+                                      upload: true,
+                                      uploadConfig: {
+                                          platform: 'tiktok',
+                                          cookiesPath: msg.cookiesPath,
+                                          caption: msg.caption,
+                                      },
+                                  }
+                                : {}),
                         }, (stage, percent) => {
                             if (abortController.signal.aborted) return;
                             void updateStatus('PROCESSING', {
@@ -119,7 +156,7 @@ async function bootstrap() {
                         break;
                     }
                     case 'render': {
-                        const inputPath = msg.inputPath || msg.url;
+                        const inputPath = msg.inputPath || msg.url || '';
                         logger.info(`Iniciando renderização do video: ${inputPath}`);
 
                         const absolutePath = path.resolve(process.cwd(), inputPath);
@@ -178,11 +215,17 @@ async function bootstrap() {
                     error: error instanceof Error ? error.message : String(error)
                 }).catch(() => {});
             } finally {
+                activeJobId = null;
+                activeAbortController = null;
                 if (cancellationCheckInterval) {
                     clearInterval(cancellationCheckInterval);
                 }
             }
-        });
+        };
+
+        for (const queue of queues) {
+            await rabbitmq.consume(queue, handleMessage);
+        }
 
     } catch (error) {
         logger.error({ error }, 'Failed to start worker');
@@ -192,6 +235,7 @@ async function bootstrap() {
     // Handle graceful shutdown
     const handleShutdown = async (signal: string) => {
         logger.info(`Received ${signal}, shutting down worker...`);
+        if (unsubscribeCancel) await unsubscribeCancel();
         await rabbitmq.close();
         await redis.close();
         process.exit(0);

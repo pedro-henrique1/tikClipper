@@ -57,6 +57,22 @@ export interface UploadConfig {
 
 export type JobStatus = "pending" | "processing" | "completed" | "failed";
 
+export type QueueTaskType = "download" | "cut" | "render";
+
+export interface QueueTaskMessage {
+    id: string;
+    type: QueueTaskType;
+    url?: string;
+    inputPath: string;
+    karaoke?: boolean;
+    targetClips?: number;
+    minDuration?: number;
+    maxDuration?: number;
+    upload?: boolean;
+    cookiesPath?: string;
+    caption?: string;
+}
+
 export interface ProcessingJob {
     id: string;
     status: JobStatus;
