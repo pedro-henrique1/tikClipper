@@ -56,6 +56,11 @@ npm install
 | `analyze <video>` | Transcreve + scoring IA → salva `clips.json` (sem exportar) |
 | `render <video>`  | Exporta clips de um `clips.json` já existente (pula IA)     |
 | `stats <video>`   | Exibe estatísticas de um `clips.json` existente             |
+| `download <url>`  | Baixa vídeo (YouTube, TikTok, etc.) para `./videos`         |
+| `enqueue <type> <input>` | Enfileira tarefa (`download`, `cut`, `render`) no RabbitMQ |
+| `queue-status`    | Monitora filas do RabbitMQ e jobs no Redis em tempo real    |
+| `job-status <id>` | Consulta o progresso e status de um job específico          |
+| `cancel-job <id>` | Cancela um job pendente ou em execução (via Redis Pub/Sub)  |
 | `enqueue <type> <inputPath>` | Envia uma tarefa para processamento em background |
 | `job-status <jobId>` | Acompanha o status e o progresso de uma tarefa em tempo real |
 | `cancel-job <jobId>` | Cancela uma tarefa pendente ou em execução |
@@ -121,6 +126,14 @@ npm run cli -- upload ./output/meu-podcast --cookies ./cookies.json
 
 # Upload de um único clip
 npm run cli -- upload ./output/meu-podcast/clip-001.mp4 --cookies ./cookies.json
+
+# Baixar vídeo e enfileirar processamento no worker (Docker / RabbitMQ)
+npm run cli -- download "https://www.youtube.com/watch?v=..."
+npm run cli -- enqueue cut ./videos/meu-podcast.mp4 --target 5 --min-duration 15 --max-duration 90
+npm run cli -- enqueue render ./videos/meu-podcast.mp4 --no-karaoke
+npm run cli -- queue-status
+npm run cli -- job-status <jobId>
+npm run cli -- cancel-job <jobId>
 
 # Ajuda
 npm run cli -- --help
