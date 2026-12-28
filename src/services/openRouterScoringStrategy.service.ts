@@ -2,6 +2,7 @@ import OpenAI from "openai";
 
 import type {
     ScoredSegment,
+    ScoringOptions,
     ScoringStrategy,
     TranscriptSegment,
 } from "../types/index.js";
@@ -25,7 +26,12 @@ export class OpenRouterScoringStrategy implements ScoringStrategy {
 
     async scoreSegments(
         transcript: TranscriptSegment[],
+        options?: ScoringOptions,
     ): Promise<ScoredSegment[]> {
+        const minDuration = options?.minDuration ?? 15;
+        const maxDuration = options?.maxDuration ?? 90;
+        const targetClips = options?.targetClips ?? 3;
+
         const compactTranscript = transcript
             .map(
                 (t) =>
@@ -38,9 +44,9 @@ export class OpenRouterScoringStrategy implements ScoringStrategy {
 
         const prompt = `Os timestamps abaixo são tempos ABSOLUTOS do vídeo (em segundos). Use-os EXATAMENTE como aparecem.
 
-Selecione 1 a 3 trechos virais entre ${firstTs}s e ${lastTs}s.
+Selecione 1 a ${targetClips} trechos virais entre ${firstTs}s e ${lastTs}s.
 Critérios: impacto emocional, abertura forte, conflito/surpresa, independente de contexto.
-Cada trecho deve ter entre 45s e 90s de duração.
+Cada trecho deve ter entre ${minDuration}s e ${maxDuration}s de duração.
 Se não houver momentos fortes, retorne o melhor disponível.
 
 RETORNE APENAS JSON (sem texto extra):
@@ -71,7 +77,7 @@ ${compactTranscript}
                 ],
 
                 temperature: 0.2,
-                max_tokens: 600,
+                max_tokens: Math.max(800, targetClips * 300),
             });
 
             const choice = response.choices[0];

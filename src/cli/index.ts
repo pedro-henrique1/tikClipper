@@ -8,6 +8,7 @@ import { Command } from "commander";
 import "dotenv/config";
 import { registerAnalyzeCommand } from "./commands/analyze.command.js";
 import { registerCutCommand } from "./commands/cut.command.js";
+import { registerUploadCommand } from "./commands/upload.command.js";
 import { registerRenderCommand } from "./commands/render.command.js";
 import { registerStatsCommand } from "./commands/stats.command.js";
 import { registerDownloadCommand } from "./commands/download.command.js";
@@ -40,6 +41,7 @@ program
 
 registerAnalyzeCommand(program);
 registerCutCommand(program);
+registerUploadCommand(program);
 registerRenderCommand(program);
 registerStatsCommand(program);
 registerDownloadCommand(program);

@@ -5,7 +5,7 @@ import "dotenv/config";
 import { existsSync } from "fs";
 import { readFile } from "fs/promises";
 import path from "path";
-import { DEFAULT_EXPORT_CONFIG, OUTPUT_DIR } from "../../config/index.js";
+import { DEFAULT_EXPORT_CONFIG, getVideoOutputDir } from "../../config/index.js";
 import { ExportService } from "../../services/export.service.js";
 import { logger } from "../../services/logger.service.js";
 import { TranscriptionService } from "../../services/transcription.service.js";
@@ -22,7 +22,10 @@ export function registerRenderCommand(program: Command): void {
         .description(
             "Exporta clips de um clips.json já existente — pula a análise IA.",
         )
-        .option("--karaoke", "usar karaoke (timestamps por palavra) na legenda")
+        .option(
+            "--no-karaoke",
+            "desabilitar karaoke (timestamps por palavra) na legenda",
+        )
         .action(async (video: string, opts) => {
             const absolutePath = path.resolve(process.cwd(), video);
             if (!existsSync(absolutePath)) {
@@ -30,15 +33,7 @@ export function registerRenderCommand(program: Command): void {
                 process.exit(1);
             }
 
-            const rawVideoName = path.basename(
-                absolutePath,
-                path.extname(absolutePath),
-            );
-            const safeVideoName =
-                rawVideoName.length > 40
-                    ? rawVideoName.slice(0, 40)
-                    : rawVideoName;
-            const outputDir = path.resolve(OUTPUT_DIR, safeVideoName);
+            const outputDir = getVideoOutputDir(absolutePath);
             const clipsJsonPath = path.join(outputDir, "clips.json");
 
             if (!existsSync(clipsJsonPath)) {
@@ -52,6 +47,7 @@ export function registerRenderCommand(program: Command): void {
             const clips: Clip[] = JSON.parse(
                 await readFile(clipsJsonPath, "utf-8"),
             );
+            const karaoke = opts.karaoke !== false;
             const spin1 = startSpinner(
                 "Retranscrevendo para obter dados de legenda…",
             );
@@ -60,7 +56,7 @@ export function registerRenderCommand(program: Command): void {
                 const transcriptionService = new TranscriptionService();
                 transcript = await transcriptionService.transcribe(
                     absolutePath,
-                    opts.karaoke ?? false,
+                    karaoke,
                 );
                 spin1.succeed(
                     chalk.green(
@@ -106,7 +102,7 @@ export function registerRenderCommand(program: Command): void {
                 outputPaths = await exportService.exportClips(
                     absolutePath,
                     clips,
-                    transcript,
+                    karaoke ? transcript : [],
                     config,
                     (clipIndex, percent) => {
                         bars[clipIndex]?.update(Math.round(percent));

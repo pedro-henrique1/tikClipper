@@ -8,6 +8,37 @@ const puppeteer = addExtra(vanillaPuppeteer);
 
 puppeteer.use(StealthPlugin());
 
+function normalizeCookies(cookies: unknown[]): Record<string, unknown>[] {
+    return cookies.map((cookie) => {
+        const raw = cookie as Record<string, unknown>;
+        const normalized: Record<string, unknown> = {
+            name: raw.name,
+            value: raw.value,
+            domain: raw.domain,
+            path: raw.path,
+            secure: raw.secure,
+            httpOnly: raw.httpOnly,
+        };
+
+        if (typeof raw.expirationDate === "number") {
+            normalized.expires = raw.expirationDate;
+        } else if (typeof raw.expires === "number") {
+            normalized.expires = raw.expires;
+        }
+
+        if (typeof raw.sameSite === "string") {
+            const sameSite = raw.sameSite.toLowerCase();
+            if (sameSite === "strict") normalized.sameSite = "Strict";
+            if (sameSite === "lax") normalized.sameSite = "Lax";
+            if (sameSite === "none" || sameSite === "no_restriction") {
+                normalized.sameSite = "None";
+            }
+        }
+
+        return normalized;
+    });
+}
+
 export class UploadService {
     async uploadToTikTok(
         videoPath: string,
@@ -29,7 +60,7 @@ export class UploadService {
             await page.setViewport({ width: 1280, height: 720 });
 
             const cookiesContent = await fs.readFile(cookiesPath, "utf-8");
-            const cookies = JSON.parse(cookiesContent);
+            const cookies = normalizeCookies(JSON.parse(cookiesContent));
             await page.setCookie(...cookies);
 
             logger.info("Navegando para a página de upload...");

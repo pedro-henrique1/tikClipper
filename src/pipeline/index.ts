@@ -3,7 +3,7 @@ import path from "path";
 import {
     DEFAULT_CLIP_CONFIG,
     DEFAULT_EXPORT_CONFIG,
-    OUTPUT_DIR,
+    getVideoOutputDir,
 } from "../config/index.js";
 import { CaptionService } from "../services/caption.service.js";
 import { DetectionService } from "../services/detection.service.js";
@@ -61,15 +61,14 @@ export class Pipeline {
         inputPath: string,
         options?: Partial<PipelineConfig>,
         onProgress?: (stage: "transcribe" | "detect" | "render", percent: number) => void,
+        signal?: AbortSignal,
     ): Promise<PipelineResult> {
+        signal?.throwIfAborted();
         const startedAt = Date.now();
 
         const config: PipelineConfig = {
             inputPath,
-            outputDir: path.join(
-                OUTPUT_DIR,
-                path.basename(inputPath, path.extname(inputPath)),
-            ),
+            outputDir: getVideoOutputDir(inputPath),
             minClipDuration: DEFAULT_CLIP_CONFIG.minDuration,
             maxClipDuration: DEFAULT_CLIP_CONFIG.maxDuration,
             targetClips: DEFAULT_CLIP_CONFIG.targetClips,
@@ -87,7 +86,9 @@ export class Pipeline {
                 const percent = Math.min(99, Math.round((currentSeconds / duration) * 100));
                 onProgress?.("transcribe", percent);
             },
+            signal,
         );
+        signal?.throwIfAborted();
         onProgress?.("transcribe", 100);
 
         onProgress?.("detect", 0);
@@ -104,12 +105,14 @@ export class Pipeline {
             },
         );
         onProgress?.("detect", 100);
+        signal?.throwIfAborted();
 
         if (clips.length === 0) {
             throw new Error("No clips detected. Check the input video.");
         }
 
         for (const clip of clips) {
+            signal?.throwIfAborted();
             if (clip.transcript) {
                 clip.caption = await this.captionService.generateCaption(
                     clip.transcript,
@@ -135,7 +138,9 @@ export class Pipeline {
                 const overallPercent = Math.min(100, Math.round(((clipIndex * 100) + percent) / clips.length));
                 onProgress?.("render", overallPercent);
             },
+            signal,
         );
+        signal?.throwIfAborted();
         onProgress?.("render", 100);
 
         if (config.upload && config.uploadConfig) {
@@ -178,12 +183,15 @@ export class Pipeline {
         clips: Clip[],
         karaoke: boolean,
         onProgress?: (stage: "transcribe" | "render", percent: number) => void,
+        signal?: AbortSignal,
     ): Promise<string[]> {
+        signal?.throwIfAborted();
         const absolutePath = path.resolve(process.cwd(), inputPath);
 
         let transcript: TranscriptSegment[] = [];
         if (karaoke) {
             const { duration } = await this.video.getMetadata(absolutePath);
+            signal?.throwIfAborted();
             onProgress?.("transcribe", 0);
             transcript = await this.transcription.transcribe(
                 absolutePath,
@@ -192,13 +200,13 @@ export class Pipeline {
                     const percent = Math.min(99, Math.round((currentSeconds / duration) * 100));
                     onProgress?.("transcribe", percent);
                 },
+                signal,
             );
+            signal?.throwIfAborted();
             onProgress?.("transcribe", 100);
         }
 
-        const rawVideoName = path.basename(absolutePath, path.extname(absolutePath));
-        const safeVideoName = rawVideoName.length > 40 ? rawVideoName.slice(0, 40) : rawVideoName;
-        const outputDir = path.resolve(OUTPUT_DIR, safeVideoName);
+        const outputDir = getVideoOutputDir(absolutePath);
 
         const config: PipelineConfig = {
             inputPath: absolutePath,
@@ -219,7 +227,9 @@ export class Pipeline {
                 const overallPercent = Math.min(100, Math.round(((clipIndex * 100) + percent) / clips.length));
                 onProgress?.("render", overallPercent);
             },
+            signal,
         );
+        signal?.throwIfAborted();
         onProgress?.("render", 100);
 
         return outputPaths;

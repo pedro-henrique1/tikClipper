@@ -267,8 +267,14 @@ export class DetectionService {
             if (combined.length > 0) {
                 windowsAnalyzed = 1;
 
-                const scored =
-                    await this.scoringStrategy!.scoreSegments(combined);
+                const scored = await this.scoringStrategy!.scoreSegments(
+                    combined,
+                    {
+                        minDuration: config.minDuration,
+                        maxDuration: config.maxDuration,
+                        targetClips: config.targetClips,
+                    },
+                );
                 allScored.push(...scored);
             }
 
@@ -277,14 +283,19 @@ export class DetectionService {
                 `[Detection] Total de segmentos brutos da IA: ${allScored.length}`,
             );
 
-            const boundsFiltered = allScored.filter(
-                (s) =>
-                    Number.isFinite(s.startTime) &&
-                    Number.isFinite(s.endTime) &&
-                    s.startTime >= 0 &&
-                    s.endTime > s.startTime &&
-                    s.endTime <= videoDuration,
-            );
+            const boundsFiltered = allScored
+                .filter(
+                    (s) =>
+                        Number.isFinite(s.startTime) &&
+                        Number.isFinite(s.endTime) &&
+                        s.startTime >= 0 &&
+                        s.startTime < videoDuration,
+                )
+                .map((s) => ({
+                    ...s,
+                    endTime: Math.min(s.endTime, videoDuration),
+                }))
+                .filter((s) => s.endTime > s.startTime);
             logger.debug(
                 `[Detection] Após filtro de bounds: ${boundsFiltered.length} segmento(s)`,
             );
