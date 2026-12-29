@@ -6,6 +6,8 @@
 
 Transcreve com Whisper, detecta os melhores momentos com IA e exporta clips horizontais 16:9 com legendas automáticas.
 
+<video src="./.github/assets/gifs.mp4" width="800" controls autoplay loop muted playsinline></video>
+
 </div>
 
 ---
